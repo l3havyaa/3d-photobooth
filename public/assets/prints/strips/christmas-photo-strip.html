@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Christmas Photo Strip Template</title>
+<!--
+  CHRISTMAS PHOTO BOOTH STRIP — TEMPLATE
+  ---------------------------------------
+  • Format: 2x6" photo-booth strip (1:3 ratio, designed on a 600 x 1800 grid).
+  • Everything scales from the strip width (container query units), so it can be
+    rendered at any size. Set .strip width to 600px / 1200px for export.
+  • Photos: set PHOTOS below (URLs / data URLs / blob URLs), or click a frame to
+    load a local image for preview.
+  • Theme: edit the CSS variables in :root.
+  • Decor (garland, lights, baubles, bokeh) is generated as inline SVG from a
+    seeded random function, so it looks identical on every render.
+  • Fonts: Great Vibes (script) + Montserrat (caps) from Google Fonts. Self-host
+    them if the project must work offline or export to canvas.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Montserrat:wght@500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg-top: #5e0a0e;
+    --bg-mid: #7d1016;
+    --bg-bottom: #4a070a;
+    --gold-1: #f6e2a6;
+    --gold-2: #c9a24d;
+    --gold-3: #8a6a24;
+    --text: #fdf6ea;
+    --sparkle: 255, 120, 110;  /* rgb triplet for bokeh dots */
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: #ece9e4;
+    font-family: "Montserrat", system-ui, sans-serif;
+    padding: 24px;
+  }
+
+  /* ---------- STRIP ---------- */
+  .strip {
+    --u: calc(100cqw / 600);          /* 1 design unit = 1px on the 600-wide grid */
+    container-type: inline-size;
+    position: relative;
+    width: min(420px, 90vw, calc((100vh - 48px) / 3));
+    aspect-ratio: 1 / 3;
+    overflow: hidden;
+    background:
+      radial-gradient(120% 40% at 50% 100%, rgba(0,0,0,.35), transparent 60%),
+      radial-gradient(90% 30% at 50% 45%, rgba(255,80,60,.12), transparent 70%),
+      linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 45%, var(--bg-bottom) 100%);
+    box-shadow: 0 20px 50px rgba(0,0,0,.25), 0 2px 6px rgba(0,0,0,.2);
+  }
+
+  .layer { position: absolute; inset: 0; pointer-events: none; }
+  .layer svg { width: 100%; height: 100%; display: block; }
+
+  /* ---------- BOKEH ---------- */
+  .bokeh span {
+    position: absolute;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(var(--sparkle), .95) 0%, rgba(var(--sparkle), .35) 45%, transparent 70%);
+  }
+
+  /* ---------- PHOTOS ---------- */
+  .photos {
+    position: absolute;
+    left: calc(var(--u) * 52);
+    right: calc(var(--u) * 52);
+    top: calc(var(--u) * 168);
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--u) * 34);
+    z-index: 2;
+  }
+
+  .frame {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    padding: calc(var(--u) * 7);
+    background: linear-gradient(135deg, var(--gold-1), var(--gold-2) 40%, var(--gold-1) 60%, var(--gold-3));
+    box-shadow:
+      0 calc(var(--u) * 6) calc(var(--u) * 14) rgba(0,0,0,.45),
+      inset 0 0 0 calc(var(--u) * 1) rgba(255,255,255,.4);
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  .frame::after {           /* thin inner bevel line */
+    content: "";
+    position: absolute;
+    inset: calc(var(--u) * 5);
+    border: calc(var(--u) * 1) solid rgba(90,60,10,.55);
+    pointer-events: none;
+  }
+
+  .slot {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    /* placeholder: gold sequin wall */
+    background:
+      radial-gradient(circle at 30% 30%, rgba(255,255,255,.5) 0 8%, transparent 9%) 0 0 / calc(var(--u)*14) calc(var(--u)*14),
+      radial-gradient(circle at 70% 70%, rgba(120,80,20,.35) 0 8%, transparent 9%) 0 0 / calc(var(--u)*14) calc(var(--u)*14),
+      radial-gradient(120% 90% at 50% 20%, #f7e3a3 0%, #d9b45f 45%, #8b6a2a 100%);
+  }
+  .slot img {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: none;
+  }
+  .slot.has-photo img { display: block; }
+  .slot.has-photo .placeholder { display: none; }
+
+  .placeholder {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: calc(var(--u) * 8);
+    color: rgba(70,40,5,.75);
+    font-size: calc(var(--u) * 15);
+    font-weight: 600;
+    letter-spacing: .2em;
+    text-transform: uppercase;
+  }
+  .placeholder svg { width: calc(var(--u) * 54); height: calc(var(--u) * 54); }
+
+  /* ---------- CAPTION ---------- */
+  .caption {
+    position: absolute;
+    left: 0; right: 0;
+    top: calc(var(--u) * 1440);
+    text-align: center;
+    color: var(--text);
+    z-index: 2;
+    text-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(0,0,0,.35);
+  }
+  .caption .small {
+    font-family: "Montserrat", sans-serif;
+    font-weight: 500;
+    letter-spacing: .32em;
+    font-size: calc(var(--u) * 24);
+    padding-left: calc(var(--u) * 140);   /* sits over the right half of the script, like the reference */
+  }
+  .caption .script {
+    font-family: "Great Vibes", cursive;
+    font-size: calc(var(--u) * 132);
+    line-height: .85;
+    margin-top: calc(var(--u) * -4);
+  }
+  .caption .sub {
+    font-family: "Montserrat", sans-serif;
+    font-weight: 600;
+    letter-spacing: .2em;
+    font-size: calc(var(--u) * 21);
+    margin-top: calc(var(--u) * 10);
+  }
+
+  .garland { z-index: 3; }
+  .bottom-decor { z-index: 3; }
+</style>
+</head>
+<body>
+
+<div class="strip" id="strip">
+  <div class="layer bokeh" id="bokeh"></div>
+
+  <div class="photos" id="photos"><!-- frames injected by JS --></div>
+
+  <div class="caption">
+    <div class="small">MERRY</div>
+    <div class="script">Christmas</div>
+    <div class="sub">AND HAPPY NEW YEAR</div>
+  </div>
+
+  <div class="layer garland"><svg id="garland" viewBox="0 0 600 1800" preserveAspectRatio="xMidYMin slice"></svg></div>
+  <div class="layer bottom-decor"><svg id="bottom" viewBox="0 0 600 1800" preserveAspectRatio="xMidYMin slice"></svg></div>
+
+  <input type="file" accept="image/*" id="filePicker" hidden />
+</div>
+
+<script>
+/* =========================================================
+   CONFIG — swap in real photo URLs here (empty = placeholder)
+   ========================================================= */
+const PHOTOS = ["", "", ""];
+
+/* ---------- seeded random so decor is identical every render ---------- */
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rand = mulberry32(2026);
+const r = (min, max) => min + rand() * (max - min);
+const pick = arr => arr[Math.floor(rand() * arr.length)];
+const NS = "http://www.w3.org/2000/svg";
+
+/* =========================================================
+   PHOTO FRAMES
+   ========================================================= */
+const cameraIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>`;
+const photosEl = document.getElementById("photos");
+const picker = document.getElementById("filePicker");
+let activeSlot = null;
+
+PHOTOS.forEach((src, i) => {
+  const frame = document.createElement("div");
+  frame.className = "frame";
+  frame.innerHTML = `
+    <div class="slot" data-slot="${i}">
+      <img alt="Photo ${i + 1}" />
+      <div class="placeholder">${cameraIcon}<span>Photo ${i + 1}</span></div>
+    </div>`;
+  const slot = frame.querySelector(".slot");
+  if (src) setPhoto(slot, src);
+  frame.addEventListener("click", () => { activeSlot = slot; picker.click(); });
+  photosEl.appendChild(frame);
+});
+
+function setPhoto(slot, src) {
+  slot.querySelector("img").src = src;
+  slot.classList.add("has-photo");
+}
+picker.addEventListener("change", e => {
+  const file = e.target.files[0];
+  if (file && activeSlot) setPhoto(activeSlot, URL.createObjectURL(file));
+  picker.value = "";
+});
+
+/* =========================================================
+   BOKEH SPARKLES
+   ========================================================= */
+const bokeh = document.getElementById("bokeh");
+for (let i = 0; i < 90; i++) {
+  const s = document.createElement("span");
+  // denser near the edges and the lower half, like the reference
+  const edge = rand() < 0.55;
+  const x = edge ? (rand() < 0.5 ? r(0, 9) : r(91, 100)) : r(0, 100);
+  const y = rand() < 0.6 ? r(55, 100) : r(8, 100);
+  const size = r(0.4, 1.3);                       // in % of strip width
+  s.style.cssText = `left:${x}%;top:${y}%;width:${size}cqw;height:${size}cqw;opacity:${r(.35, .95).toFixed(2)}`;
+  bokeh.appendChild(s);
+}
+
+/* =========================================================
+   SVG HELPERS
+   ========================================================= */
+function el(tag, attrs = {}, parent) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+
+function addDefs(svg) {
+  const defs = el("defs", {}, svg);
+  const baubleGrad = (id, light, mid, dark) => {
+    const g = el("radialGradient", { id, cx: "35%", cy: "30%", r: "75%" }, defs);
+    el("stop", { offset: "0%", "stop-color": light }, g);
+    el("stop", { offset: "45%", "stop-color": mid }, g);
+    el("stop", { offset: "100%", "stop-color": dark }, g);
+  };
+  baubleGrad("b-red", "#ff8a7a", "#d4141c", "#5a0306");
+  baubleGrad("b-white", "#ffffff", "#e9ecef", "#8e96a0");
+  baubleGrad("b-green", "#8fe0a0", "#1b8a3a", "#063a17");
+  baubleGrad("b-gold", "#fff3c4", "#d6a83e", "#6b4a10");
+
+  const cap = el("linearGradient", { id: "cap", x1: "0", x2: "1" }, defs);
+  el("stop", { offset: "0%", "stop-color": "#7a5a1c" }, cap);
+  el("stop", { offset: "50%", "stop-color": "#f3d98a" }, cap);
+  el("stop", { offset: "100%", "stop-color": "#7a5a1c" }, cap);
+
+  const glow = el("filter", { id: "glow", x: "-200%", y: "-200%", width: "500%", height: "500%" }, defs);
+  el("feGaussianBlur", { stdDeviation: "6" }, glow);
+
+  const shadow = el("filter", { id: "shadow", x: "-50%", y: "-50%", width: "200%", height: "200%" }, defs);
+  el("feDropShadow", { dx: "0", dy: "4", stdDeviation: "4", "flood-color": "#000", "flood-opacity": ".45" }, shadow);
+}
+
+function bauble(svg, x, y, radius, color, { string = 0, bow = false } = {}) {
+  const g = el("g", { filter: "url(#shadow)" }, svg);
+  if (string) el("line", { x1: x, y1: y - radius - string, x2: x, y2: y - radius, stroke: "#e8d39a", "stroke-width": 1.4 }, g);
+  el("circle", { cx: x, cy: y, r: radius, fill: `url(#b-${color})` }, g);
+  // highlight
+  el("ellipse", { cx: x - radius * .38, cy: y - radius * .42, rx: radius * .28, ry: radius * .16, fill: "rgba(255,255,255,.75)", transform: `rotate(-30 ${x - radius * .38} ${y - radius * .42})` }, g);
+  // cap
+  const cw = radius * .42, ch = radius * .26;
+  el("rect", { x: x - cw / 2, y: y - radius - ch * .7, width: cw, height: ch, rx: 1.5, fill: "url(#cap)" }, g);
+  el("circle", { cx: x, cy: y - radius - ch * .85, r: ch * .35, fill: "none", stroke: "#d8bb6a", "stroke-width": 1.4 }, g);
+  if (bow) {
+    const by = y - radius - ch * 1.1, s = radius * .38;
+    el("path", { d: `M${x} ${by} C ${x - s * 1.4} ${by - s}, ${x - s * 1.6} ${by + s * .6}, ${x} ${by} Z`, fill: "#c4101a" }, g);
+    el("path", { d: `M${x} ${by} C ${x + s * 1.4} ${by - s}, ${x + s * 1.6} ${by + s * .6}, ${x} ${by} Z`, fill: "#c4101a" }, g);
+    el("path", { d: `M${x} ${by} l ${-s * .5} ${s * 1.1} M${x} ${by} l ${s * .5} ${s * 1.1}`, stroke: "#a00c14", "stroke-width": 3, "stroke-linecap": "round" }, g);
+    el("circle", { cx: x, cy: by, r: s * .28, fill: "#e0202a" }, g);
+  }
+}
+
+function candyCane(svg, x, y, scale, rot) {
+  const g = el("g", { transform: `translate(${x} ${y}) rotate(${rot}) scale(${scale})`, filter: "url(#shadow)" }, svg);
+  const d = "M0 46 L0 10 A9 9 0 0 1 18 10 L18 15";
+  el("path", { d, fill: "none", stroke: "#fff", "stroke-width": 6, "stroke-linecap": "round" }, g);
+  el("path", { d, fill: "none", stroke: "#d4141c", "stroke-width": 6, "stroke-dasharray": "4 4", "stroke-linecap": "butt" }, g);
+}
+
+/* pine branch: stem + needles on both sides */
+function branch(svg, x, y, angleDeg, length) {
+  const greens = ["#1f5a2a", "#2a6b33", "#357d3d", "#174a22", "#3f8a45", "#245f2d"];
+  const g = el("g", {}, svg);
+  const a = angleDeg * Math.PI / 180;
+  const ex = x + Math.cos(a) * length, ey = y + Math.sin(a) * length;
+  el("line", { x1: x, y1: y, x2: ex, y2: ey, stroke: "#4a3420", "stroke-width": 2 }, g);
+  const steps = Math.round(length / 4);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const px = x + (ex - x) * t, py = y + (ey - y) * t;
+    const nl = r(13, 22) * (1 - t * .35);
+    for (const side of [-1, 1]) {
+      const na = a + side * r(.55, .95);
+      el("line", {
+        x1: px, y1: py,
+        x2: px + Math.cos(na) * nl, y2: py + Math.sin(na) * nl,
+        stroke: pick(greens), "stroke-width": r(1.4, 2.2), "stroke-linecap": "round"
+      }, g);
+    }
+  }
+  // tip
+  el("line", { x1: ex, y1: ey, x2: ex + Math.cos(a) * 10, y2: ey + Math.sin(a) * 10, stroke: pick(greens), "stroke-width": 2, "stroke-linecap": "round" }, g);
+}
+
+/* =========================================================
+   TOP GARLAND
+   ========================================================= */
+const garland = document.getElementById("garland");
+addDefs(garland);
+
+// back layer — dense needles hugging the top edge
+for (let x = -40; x < 640; x += 22) {
+  branch(garland, x, r(-10, 10), r(60, 120), r(55, 95));
+}
+// mid layer — branches fanning down and sideways
+for (let x = -20; x < 640; x += 34) {
+  const base = r(10, 35);
+  branch(garland, x, base, r(25, 70), r(60, 100));
+  branch(garland, x, base, r(110, 155), r(60, 100));
+}
+// front layer — a few long drooping sprigs
+for (let x = 10; x < 620; x += 70) {
+  branch(garland, x, r(30, 55), r(70, 110), r(70, 110));
+}
+
+// string lights
+const wire = [];
+for (let x = -10; x <= 610; x += 10) wire.push([x, 72 + Math.sin(x / 55) * 18]);
+el("polyline", { points: wire.map(p => p.join(",")).join(" "), fill: "none", stroke: "#2a1a0e", "stroke-width": 1.2, opacity: .7 }, garland);
+for (let i = 3; i < wire.length; i += 6) {
+  const [lx, ly] = wire[i];
+  const yy = ly + r(-6, 8);
+  el("circle", { cx: lx, cy: yy, r: 16, fill: "rgba(255,220,130,.55)", filter: "url(#glow)" }, garland);
+  el("circle", { cx: lx, cy: yy, r: 5.5, fill: "#fff2bf" }, garland);
+  el("circle", { cx: lx - 1.5, cy: yy - 1.5, r: 2, fill: "#ffffff" }, garland);
+}
+
+// candy canes tucked into the garland
+candyCane(garland, 395, 50, 1.1, 25);
+candyCane(garland, 530, 40, 1.0, -20);
+candyCane(garland, 230, 58, .9, 15);
+
+// baubles on the garland
+bauble(garland, 545, 225, 34, "red", { string: 60, bow: true });
+bauble(garland, 70, 165, 24, "white", { string: 30 });
+bauble(garland, 300, 105, 15, "green", { string: 12 });
+bauble(garland, 470, 110, 18, "white", { string: 16 });
+bauble(garland, 150, 95, 13, "red", { string: 10 });
+
+/* =========================================================
+   BOTTOM BAUBLES
+   ========================================================= */
+const bottom = document.getElementById("bottom");
+addDefs(bottom);
+bauble(bottom, 225, 1700, 22, "white", { bow: true });
+bauble(bottom, 300, 1700, 22, "green", { bow: true });
+bauble(bottom, 375, 1700, 22, "red", { bow: true });
+bauble(bottom, 62, 1745, 36, "red", { bow: true });
+bauble(bottom, 548, 1748, 30, "white", { bow: true });
+</script>
+</body>
+</html>

@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Red Sleigh Christmas — Portrait Print</title>
+<!--
+  RED SLEIGH THEME — two layouts
+    • strip  : 2x6" booth strip, 3 photos (600 x 1800 design grid)
+    • single : 4x6" portrait print, 1 photo (600 x 900 design grid)
+  Everything is positioned on the design grid in "u" units and scales with
+  the card width (container query units). All decor is inline SVG, drawn
+  from a seeded random function, so every render is identical.
+  Photos: fill PHOTOS below, or click a frame to preview a local image.
+  Fonts: Kaushan Script + Montserrat (Google Fonts) — self-host for offline / PNG export.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&family=Montserrat:wght@600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --red-light: #d81f26;
+    --red: #a90f16;
+    --red-dark: #520407;
+    --gold-a: #fff4c4;
+    --gold-b: #f0cc68;
+    --gold-c: #b5832a;
+    --gold-d: #7a5414;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; background: #ece9e4;
+    display: flex; flex-wrap: wrap; gap: 40px;
+    align-items: flex-start; justify-content: center; padding: 40px;
+    font-family: "Montserrat", sans-serif;
+  }
+  .card {
+    --u: calc(100cqw / var(--w));
+    container-type: inline-size;
+    position: relative; overflow: hidden;
+    background:
+      radial-gradient(70% 45% at 50% 40%, var(--red-light) 0%, transparent 70%),
+      radial-gradient(120% 80% at 50% 50%, var(--red) 30%, var(--red-dark) 100%);
+    box-shadow: 0 20px 50px rgba(0,0,0,.25);
+  }
+  .card.strip  { width: min(420px, 90vw, calc((100vh - 80px) / 3)); }
+  .card.single { width: min(560px, 92vw); }
+  .card svg.layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .card svg.bg { z-index: 0; } .card svg.fg { z-index: 3; }
+
+  .frame {
+    position: absolute; z-index: 2; cursor: pointer;
+    padding: calc(var(--u) * 6);
+    background: linear-gradient(135deg, var(--gold-a), var(--gold-b) 30%, var(--gold-c) 55%, var(--gold-b) 75%, var(--gold-d));
+    box-shadow: 0 calc(var(--u)*6) calc(var(--u)*16) rgba(0,0,0,.5);
+  }
+  .slot {
+    position: relative; width: 100%; height: 100%; overflow: hidden;
+    /* placeholder: gold tinsel curtain */
+    background:
+      repeating-linear-gradient(90deg, rgba(255,255,255,.35) 0 calc(var(--u)*1.5), transparent calc(var(--u)*1.5) calc(var(--u)*5), rgba(80,50,0,.25) calc(var(--u)*5) calc(var(--u)*6.5), transparent calc(var(--u)*6.5) calc(var(--u)*9)),
+      linear-gradient(180deg, #e9cf86, #b48a3a 60%, #6e5420);
+  }
+  .slot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
+  .slot.has-photo img { display: block; }
+  .slot.has-photo .ph { display: none; }
+  .ph {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: calc(var(--u)*8); color: rgba(60,30,0,.75);
+    font-size: calc(var(--u)*15); letter-spacing: .2em; text-transform: uppercase; font-weight: 600;
+  }
+  .ph svg { width: calc(var(--u)*52); height: calc(var(--u)*52); }
+
+  .title {
+    position: absolute; left: 0; right: 0; z-index: 2; text-align: center;
+    font-family: "Kaushan Script", cursive; line-height: .98;
+    background: linear-gradient(180deg, var(--gold-a) 0%, var(--gold-b) 30%, var(--gold-c) 55%, var(--gold-b) 75%, var(--gold-d) 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 calc(var(--u)*4) calc(var(--u)*3) rgba(40,0,0,.6));
+  }
+</style>
+</head>
+<body>
+
+<div class="card single" id="single"></div>
+<input type="file" accept="image/*" id="picker" hidden />
+
+<script>
+/* ============ CONFIG ============ */
+const PHOTOS = {
+  strip:  ["", "", ""],   // photo URLs — empty shows a placeholder
+  single: [""],
+};
+
+const LAYOUTS = {
+  strip: {
+    w: 600, h: 1800, garland: true,
+    frames: [ {x:40,y:78,w:520,h:390}, {x:40,y:488,w:520,h:390}, {x:40,y:898,w:520,h:390} ],
+    title: { top: 1310, size: 128 },
+    sack:  { x: 22,  y: 1612, s: 1.05 },
+    sleigh:{ x: 285, y: 1600, s: 1.0 },
+    lightsY: 1760,
+  },
+  single: {
+    w: 600, h: 900, garland: false,
+    frames: [ {x:40,y:40,w:520,h:390} ],
+    title: { top: 445, size: 120 },
+    sack:  { x: 18,  y: 742, s: .85 },
+    sleigh:{ x: 292, y: 714, s: .98 },
+    lightsY: 878,
+  },
+};
+
+/* ============ helpers ============ */
+const NS = "http://www.w3.org/2000/svg";
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let rand = mulberry32(25);
+const r = (a,b) => a + rand()*(b-a);
+const pick = arr => arr[Math.floor(rand()*arr.length)];
+function el(tag, attrs={}, parent){const n=document.createElementNS(NS,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);parent&&parent.appendChild(n);return n;}
+
+function defs(svg, p){
+  const d = el("defs",{},svg);
+  const lin=(id,stops,x2=0,y2=1)=>{const g=el("linearGradient",{id:p+id,x1:0,y1:0,x2,y2},d);stops.forEach(([o,c])=>el("stop",{offset:o,"stop-color":c},g));};
+  const rad=(id,stops)=>{const g=el("radialGradient",{id:p+id,cx:"35%",cy:"30%",r:"80%"},d);stops.forEach(([o,c])=>el("stop",{offset:o,"stop-color":c},g));};
+  lin("gold",[["0","#fff4c4"],[".35","#f0cc68"],[".6","#b5832a"],["1","#f3d27a"]]);
+  lin("goldH",[["0","#8a5f18"],[".5","#ffe9a3"],["1","#8a5f18"]],1,0);
+  lin("sleighRed",[["0","#ff3b3b"],[".5","#c4121a"],["1","#6a0408"]]);
+  rad("sack",[["0","#ff5a52"],[".55","#c4121a"],["1","#5a0306"]]);
+  rad("berry",[["0","#ff9d8f"],[".4","#e01b22"],["1","#6d0407"]]);
+  const blur=el("filter",{id:p+"blur",x:"-100%",y:"-100%",width:"300%",height:"300%"},d); el("feGaussianBlur",{stdDeviation:6},blur);
+  const blurS=el("filter",{id:p+"blurS",x:"-100%",y:"-100%",width:"300%",height:"300%"},d); el("feGaussianBlur",{stdDeviation:2.5},blurS);
+  const sh=el("filter",{id:p+"sh",x:"-30%",y:"-30%",width:"160%",height:"160%"},d); el("feDropShadow",{dx:0,dy:4,stdDeviation:4,"flood-color":"#000","flood-opacity":.45},sh);
+}
+
+/* background bokeh + snow */
+function snow(svg, W, H, p){
+  for(let i=0;i<Math.round(W*H/22000);i++){           // soft red/orange bokeh
+    el("circle",{cx:r(0,W),cy:r(0,H),r:r(10,34),fill:pick(["#ff4d3d","#ff2a2a","#ff7a50"]),opacity:r(.10,.28),filter:`url(#${p}blur)`},svg);
+  }
+  for(let i=0;i<Math.round(W*H/2400);i++){            // snow specks
+    el("circle",{cx:r(0,W),cy:r(0,H),r:r(.8,2.6),fill:"#fff",opacity:r(.35,.95)},svg);
+  }
+}
+
+/* pine branch */
+function branch(svg,x,y,deg,len){
+  const greens=["#1c4f25","#24602d","#2f7236","#173f1f","#3b8140"];
+  const g=el("g",{},svg), a=deg*Math.PI/180, ex=x+Math.cos(a)*len, ey=y+Math.sin(a)*len;
+  el("line",{x1:x,y1:y,x2:ex,y2:ey,stroke:"#3d2a18","stroke-width":1.8},g);
+  const n=Math.round(len/4);
+  for(let i=1;i<=n;i++){const t=i/n,px=x+(ex-x)*t,py=y+(ey-y)*t,nl=r(10,17)*(1-t*.35);
+    for(const s of[-1,1]){const na=a+s*r(.55,.95);el("line",{x1:px,y1:py,x2:px+Math.cos(na)*nl,y2:py+Math.sin(na)*nl,stroke:pick(greens),"stroke-width":r(1.3,2),"stroke-linecap":"round"},g);}}
+}
+/* holly leaf (local coords, ~60 long) */
+function holly(svg,x,y,rot,s,p){
+  const g=el("g",{transform:`translate(${x} ${y}) rotate(${rot}) scale(${s})`},svg);
+  el("path",{d:"M0 0 Q6 -9 12 -6 Q14 -14 22 -10 Q26 -18 34 -12 Q40 -18 46 -10 Q54 -12 60 0 Q54 12 46 10 Q40 18 34 12 Q26 18 22 10 Q14 14 12 6 Q6 9 0 0 Z",fill:pick(["#1f6a2c","#237a32","#1a5a26"]),stroke:"#0f3d18","stroke-width":1},g);
+  el("path",{d:"M2 0 L58 0",stroke:"#5aa865","stroke-width":1.2,opacity:.7},g);
+}
+function berries(svg,x,y,p){
+  [[0,0],[9,-5],[8,7]].forEach(([dx,dy])=>{el("circle",{cx:x+dx,cy:y+dy,r:6,fill:`url(#${p}berry)`},svg);el("circle",{cx:x+dx-2,cy:y+dy-2,r:1.6,fill:"#fff",opacity:.8},svg);});
+}
+function bow(svg,x,y,s,p){
+  const g=el("g",{transform:`translate(${x} ${y}) scale(${s})`,filter:`url(#${p}sh)`},svg);
+  el("path",{d:"M0 0 C-30 -30 -55 -5 -42 12 C-32 22 -12 10 0 0 Z",fill:"#d4141c",stroke:"#8a070d","stroke-width":1.5},g);
+  el("path",{d:"M0 0 C30 -30 55 -5 42 12 C32 22 12 10 0 0 Z",fill:"#d4141c",stroke:"#8a070d","stroke-width":1.5},g);
+  el("path",{d:"M-3 4 L-20 44 L-12 40 L-8 48 L4 6 Z",fill:"#b80f16"},g);
+  el("path",{d:"M3 4 L18 44 L10 41 L6 48 L-4 6 Z",fill:"#c9121a"},g);
+  el("ellipse",{cx:0,cy:2,rx:9,ry:8,fill:"#e8212a",stroke:"#8a070d","stroke-width":1.5},g);
+}
+
+function garland(svg,W,p){
+  for(let x=-30;x<W+30;x+=18) branch(svg,x,r(-8,6),r(55,125),r(45,75));
+  for(let x=-10;x<W+20;x+=30){branch(svg,x,r(8,22),r(20,60),r(40,62));branch(svg,x,r(8,22),r(120,160),r(40,62));}
+  for(let x=30;x<W;x+=95){
+    if(Math.abs(x-W/2)<60) continue;
+    holly(svg,x,r(30,40),r(10,40),.85,p); holly(svg,x,r(30,40),r(140,170),.85,p); berries(svg,x,r(34,40),p);
+  }
+  // warm lights in the garland
+  for(let x=12;x<W;x+=46){const y=r(14,34);el("circle",{cx:x,cy:y,r:10,fill:"rgba(255,215,120,.6)",filter:`url(#${p}blurS)`},svg);el("circle",{cx:x,cy:y,r:3.2,fill:"#fff4c8"},svg);}
+  bow(svg,W/2,28,1.15,p);
+}
+
+function gift(svg,x,y,w,h,box,ribbon,p){
+  const g=el("g",{filter:`url(#${p}sh)`},svg);
+  el("rect",{x,y,width:w,height:h,fill:box,rx:2},g);
+  el("rect",{x:x-3,y:y-h*.22,width:w+6,height:h*.24,fill:box,rx:2,stroke:"rgba(0,0,0,.15)"},g);
+  el("rect",{x:x+w/2-w*.08,y:y-h*.22,width:w*.16,height:h*1.22,fill:ribbon},g);
+  el("rect",{x,y:y+h*.45,width:w,height:h*.12,fill:ribbon,opacity:.0},g);
+  el("path",{d:`M${x+w/2} ${y-h*.22} c-${w*.3} -${h*.35} -${w*.4} 0 0 0 c${w*.3} -${h*.35} ${w*.4} 0 0 0`,fill:"none",stroke:ribbon,"stroke-width":Math.max(3,w*.07)},g);
+}
+
+function sleigh(svg,x,y,s,p){
+  const g=el("g",{transform:`translate(${x} ${y}) scale(${s})`},svg);
+  // gifts piled in the sleigh (behind body)
+  gift(g,92,58,50,44,"#1f7a34","#f0cc68",p);
+  gift(g,140,34,56,66,"#e8e1d0","#c4121a",p);
+  gift(g,196,62,42,38,"#c4121a","#f0cc68",p);
+  gift(g,120,22,30,22,"#f0cc68","#c4121a",p);
+  // runner + struts
+  const gold=`url(#${p}gold)`;
+  [[70,135,70,160],[130,135,130,160],[190,135,190,160],[234,128,240,158]].forEach(([a,b,c,d])=>el("line",{x1:a,y1:b,x2:c,y2:d,stroke:gold,"stroke-width":5},g));
+  el("path",{d:"M24 160 L240 160 C278 160 296 140 292 116 C290 104 278 102 272 112",fill:"none",stroke:gold,"stroke-width":6,"stroke-linecap":"round"},g);
+  // body
+  const body="M40 36 C24 36 18 58 26 80 L44 124 Q50 137 64 137 L214 137 C250 137 262 112 268 86 C272 68 284 60 296 64 C302 50 290 42 278 44 C258 48 250 70 244 88 C240 100 230 104 218 104 L84 104 C70 104 64 96 62 84 L60 54 C60 44 52 36 40 36 Z";
+  el("path",{d:body,fill:`url(#${p}sleighRed)`,filter:`url(#${p}sh)`},g);
+  el("path",{d:body,fill:"none",stroke:gold,"stroke-width":4},g);
+  el("path",{d:"M82 122 q18 -14 36 0 t36 0 t36 0",fill:"none",stroke:gold,"stroke-width":3},g);
+  el("circle",{cx:286,cy:56,r:5,fill:"none",stroke:gold,"stroke-width":3},g);
+  el("path",{d:"M34 60 q10 20 0 40",fill:"none",stroke:gold,"stroke-width":3},g);
+  // bulbs on the rim
+  for(let bx=72;bx<=228;bx+=16){el("circle",{cx:bx,cy:104,r:7,fill:"rgba(255,215,120,.65)",filter:`url(#${p}blurS)`},g);el("circle",{cx:bx,cy:104,r:2.8,fill:"#fff4c8"},g);}
+}
+
+function sack(svg,x,y,s,p){
+  const g=el("g",{transform:`translate(${x} ${y}) scale(${s})`},svg);
+  gift(g,48,26,34,30,"#1f7a34","#f0cc68",p);
+  gift(g,80,16,38,40,"#f0cc68","#c4121a",p);
+  el("path",{d:"M28 58 C4 92 6 142 40 156 L124 156 C158 142 160 92 136 58 Z",fill:`url(#${p}sack)`,filter:`url(#${p}sh)`},g);
+  el("ellipse",{cx:82,cy:58,rx:58,ry:14,fill:"#f6f1ea",stroke:"#d9cfc2","stroke-width":2},g);
+  for(let i=0;i<14;i++) el("circle",{cx:30+i*7.5,cy:58+r(-8,8),r:r(4,7),fill:"#fffdf8",opacity:.9},g);
+  bow({appendChild:n=>g.appendChild(n)},82,96,.55,p);
+}
+
+function fairyLights(svg,W,y,p){
+  const pts=[]; for(let x=-10;x<=W+10;x+=8) pts.push([x, y + Math.sin(x/60)*10]);
+  el("polyline",{points:pts.map(q=>q.join(",")).join(" "),fill:"none",stroke:"#3a2a1a","stroke-width":1.4,opacity:.8},svg);
+  pts.forEach(([x,yy],i)=>{ if(i%3) return;
+    el("circle",{cx:x,cy:yy+4,r:12,fill:"rgba(255,205,110,.65)",filter:`url(#${p}blurS)`},svg);
+    el("ellipse",{cx:x,cy:yy+5,rx:3.6,ry:5,fill:"#fff1bf"},svg);
+  });
+}
+
+/* ============ build ============ */
+const camera = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-2.5h6L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>`;
+const picker = document.getElementById("picker"); let active=null;
+picker.onchange = e => { const f=e.target.files[0]; if(f&&active) setPhoto(active, URL.createObjectURL(f)); picker.value=""; };
+function setPhoto(slot,src){ slot.querySelector("img").src=src; slot.classList.add("has-photo"); }
+const U = n => `calc(var(--u) * ${n})`;
+
+function buildCard(id, L){
+  rand = mulberry32(id.length * 977);
+  const card=document.getElementById(id), p=id+"-";
+  card.style.setProperty("--w", L.w); card.style.aspectRatio = `${L.w} / ${L.h}`;
+  const bg=el("svg",{class:"layer bg",viewBox:`0 0 ${L.w} ${L.h}`},card); defs(bg,p); snow(bg,L.w,L.h,p);
+
+  L.frames.forEach((f,i)=>{
+    const fr=document.createElement("div"); fr.className="frame";
+    Object.assign(fr.style,{left:U(f.x),top:U(f.y),width:U(f.w),height:U(f.h)});
+    fr.innerHTML=`<div class="slot"><img alt="Photo ${i+1}"><div class="ph">${camera}<span>Photo ${i+1}</span></div></div>`;
+    const slot=fr.firstChild; if(PHOTOS[id][i]) setPhoto(slot,PHOTOS[id][i]);
+    fr.onclick=()=>{active=slot;picker.click();};
+    card.appendChild(fr);
+  });
+
+  const t=document.createElement("div"); t.className="title";
+  Object.assign(t.style,{top:U(L.title.top),fontSize:U(L.title.size)});
+  t.innerHTML="Merry<br>Christmas"; card.appendChild(t);
+
+  const fg=el("svg",{class:"layer fg",viewBox:`0 0 ${L.w} ${L.h}`},card); defs(fg,p+"f");
+  const fp=p+"f";
+  if(L.garland) garland(fg,L.w,fp);
+  fairyLights(fg,L.w,L.lightsY,fp);
+  sack(fg,L.sack.x,L.sack.y,L.sack.s,fp);
+  sleigh(fg,L.sleigh.x,L.sleigh.y,L.sleigh.s,fp);
+}
+buildCard("single", LAYOUTS.single);
+</script>
+</body>
+</html>
