@@ -11,6 +11,7 @@ const defaultFilter = (format, t) => t?.filter || (format === 'newspaper' ? 'bw'
 const sampleCache = {};
 const filteredSamples = (id) => (sampleCache[id] ||= Promise.all(SAMPLES.map((s) => filterPhoto(s, id, 1400))));
 async function previewPhotos(t, format) {
+  if (t.image && !t.samples) return []; // pose strips preview with their own example photos
   const id = defaultFilter(format, t);
   if (id === 'color') return samplesFor(t);
   const bw = await filteredSamples(id);
