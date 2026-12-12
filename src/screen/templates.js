@@ -80,11 +80,11 @@ export const TEMPLATES = {
     // Pose-match strips: a picture print with famous poses in one column; people's photos replace the example
     // photos in the other. size = image pixels, rects = [x0, y0, x1, y1] of each photo slot in those pixels.
     pose('pose-meme-reactions', 'Copy the Pose · Reactions', 'pose-1.jpg', [736, 1308], [[369, 7, 736, 309], [369, 338, 736, 640], [369, 669, 736, 971], [369, 1000, 736, 1302]]),
-    pose('pose-animal-friends', 'Copy the Pose · Animal Pals', 'pose-2.png', [1152, 2048], [[573, 100, 1097, 560], [573, 562, 1097, 1021], [573, 1023, 1097, 1483], [573, 1485, 1097, 1946]]),
+    pose('pose-animal-friends', 'Copy the Pose · Animal Pals', 'pose-2.jpg', [1152, 2048], [[573, 100, 1097, 560], [573, 562, 1097, 1021], [573, 1023, 1097, 1483], [573, 1485, 1097, 1946]]),
     pose('pose-cat-couple', 'Copy the Pose · Cat Couple', 'pose-3.jpg', [736, 981], [[369, 0, 736, 245], [369, 247, 736, 490], [369, 492, 736, 735], [369, 737, 736, 981]]),
     pose('pose-meme-mirror', 'Copy the Pose · Meme Mirror', 'pose-4.jpg', [736, 1005], [[0, 0, 366, 249], [0, 252, 366, 503], [0, 506, 366, 757], [0, 760, 366, 1005]]),
     pose('pose-fox-bunny', 'Copy the Pose · Fox & Bunny', 'pose-5.jpg', [736, 981], [[369, 0, 736, 244], [369, 247, 736, 490], [369, 492, 736, 735], [369, 737, 736, 981]]),
-    pose('pose-fox-bunny-2', 'Copy the Pose · Fox & Bunny II', 'pose-6.png', [1086, 1448], [[498, 0, 1086, 360], [498, 363, 1086, 720], [498, 724, 1086, 1083], [498, 1086, 1086, 1448]]),
+    pose('pose-fox-bunny-2', 'Copy the Pose · Fox & Bunny II', 'pose-6.jpg', [1086, 1448], [[498, 0, 1086, 360], [498, 363, 1086, 720], [498, 724, 1086, 1083], [498, 1086, 1086, 1448]]),
   ],
 };
 

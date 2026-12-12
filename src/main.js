@@ -4,13 +4,13 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { manager, setAniso, hdri } from './assets.js';
-import { createWorld, BOOTH_POS, BOOTH_ROT } from './world.js';
-import { createBooth, BOOTH } from './booth.js';
+import { manager, setAniso, hdri } from './scene/assets.js';
+import { createWorld, BOOTH_POS, BOOTH_ROT } from './scene/world.js';
+import { createBooth, BOOTH } from './scene/booth.js';
 import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { createScreenApp, SCREEN_W } from './screen/app.js';
-import { createSnow, createGlassArrow } from './fx.js';
-import { startLoader } from './loader.js';
+import { createSnow, createGlassArrow } from './scene/fx.js';
+import { startLoader } from './loader/loader.js';
 
 const loader = startLoader(document.getElementById('ascii-root'));
 
@@ -218,6 +218,7 @@ async function onArrow() {
         booth.curtain.set(THREE.MathUtils.smoothstep(t, 0.0, 0.38));
         booth.inLight.intensity = 0.6 + 0.7 * THREE.MathUtils.smoothstep(t, 0.4, 1);
         snow.points.visible = t < 0.7;
+        if (t > 0.5) showScreen();
       },
     });
     // curtain falls closed behind you
@@ -253,11 +254,19 @@ function mountScreen() {
   screenObj.visible = false;
   booth.screenAnchor.add(screenObj);
 }
-function showScreen() {
+/** Put the screen in the DOM (still invisible) so its pages and images are loaded before you arrive */
+function warmScreen() {
   if (!screenObj) mountScreen();
   screenObj.visible = true;
+  cssRenderer.render(scene, camera);
+}
+/** Turn the screen on: instant, so it's already lit as you step through the curtain */
+function showScreen() {
+  if (screenOn) return;
+  warmScreen();
   screenOn = true;
-  requestAnimationFrame(() => { screenObj.element.style.opacity = '1'; });
+  screenObj.element.style.transition = 'none';
+  screenObj.element.style.opacity = '1';
 }
 addEventListener('resize', () => {
   cssRenderer.setSize(innerWidth, innerHeight);
@@ -313,7 +322,7 @@ Promise.all([loadedP, furnitureReady]).then(async () => {
   renderer.shadowMap.needsUpdate = true;
   composer.render(); // first frame uploads textures to the GPU
   await capturePolaroids();
-  mountScreen();
+  warmScreen();
   barEl.style.width = '100%';
   loadEl.textContent = 'The city is ready';
   startBtn.classList.remove('hidden');
@@ -322,7 +331,10 @@ startBtn.addEventListener('click', async () => {
   // freeze the ASCII frame into two halves, then slide them apart from the centre
   startBtn.disabled = true;
   const url = await loader.snapshot();
+  const img = new Image(); img.src = url;
+  await img.decode().catch(() => {});
   pre.querySelectorAll('.half').forEach((h) => { h.style.backgroundImage = `url(${url})`; });
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); // halves painted
   loader.stop();
   rendering = true;
   pre.classList.add('revealing');

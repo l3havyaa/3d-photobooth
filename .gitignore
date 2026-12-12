@@ -157,6 +157,8 @@ vite.config.ts.timestamp-*
 .nx/migrate-runs
 
 .DS_Store
+**/.DS_Store
 dist/
 reference/
-public/assets/customers/
+public/assets/customers/*
+!public/assets/customers/sample-*.jpg
