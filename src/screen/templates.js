@@ -142,7 +142,7 @@ export async function buildTemplate(t, photos = [], now = new Date()) {
 }
 
 /** Render a template into an iframe and scale its printed page to fit the given box */
-export function mountTemplate(box, t, photos, { width = 760, height = 1120 } = {}) {
+export function mountTemplate(box, t, photos, { width = 760, height = 1120, onSize } = {}) {
   const iframe = document.createElement('iframe');
   iframe.setAttribute('scrolling', 'no');
   iframe.setAttribute('tabindex', '-1');
@@ -156,6 +156,7 @@ export function mountTemplate(box, t, photos, { width = 760, height = 1120 } = {
     let r = els[0].getBoundingClientRect();
     for (const e of els) { const b = e.getBoundingClientRect(); if (b.width * b.height > r.width * r.height) r = b; }
     if (!r.width || !r.height) return;
+    onSize?.(r.width, r.height);
     const bw = box.clientWidth, bh = box.clientHeight;
     const s = Math.min(bw / r.width, bh / r.height);
     const ox = (bw - r.width * s) / 2 - r.left * s, oy = (bh - r.height * s) / 2 - r.top * s;

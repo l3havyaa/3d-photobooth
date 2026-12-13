@@ -1,0 +1,13 @@
+# Normalise line endings
+* text=auto eol=lf
+
+# Binary assets
+*.jpg binary
+*.png binary
+*.hdr binary
+*.bin binary
+
+# Print designs are content (artwork as markup), not application source:
+# exclude them from GitHub's language statistics.
+public/assets/prints/** linguist-documentation
+public/assets/prints/** linguist-detectable=false

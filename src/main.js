@@ -9,6 +9,9 @@ import { createWorld, BOOTH_POS, BOOTH_ROT } from './scene/world.js';
 import { createBooth, BOOTH } from './scene/booth.js';
 import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { createScreenApp, SCREEN_W } from './screen/app.js';
+import { TEMPLATES, mountTemplate } from './screen/templates.js';
+import { openPrintView } from './print-view.js';
+import { createGuide } from './guide.js';
 import { createSnow, createGlassArrow } from './scene/fx.js';
 import { startLoader } from './loader/loader.js';
 
@@ -120,6 +123,17 @@ const POSES = {
 const ray = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 let down = null, last = null;
+function hitsPrint(e) {
+  if (!print?.ready || document.querySelector('.pv')) return false;
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObject(print.hit, false).length > 0;
+}
+function pickUpPrint() {
+  say('');
+  canvas.style.cursor = '';
+  openPrintView(print.job, print.clip.getBoundingClientRect(), print.clip.offsetHeight / print.clip.offsetWidth);
+}
 function hitsArrow(e) {
   if (!arrow.group.visible || arrow.state.targetVisible < 1) return false;
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
@@ -142,14 +156,15 @@ canvas.addEventListener('pointermove', (e) => {
   } else if (!down) {
     const h = hitsArrow(e);
     arrow.state.targetHover = h ? 1 : 0;
-    canvas.style.cursor = h ? 'pointer' : '';
+    canvas.style.cursor = h || hitsPrint(e) ? 'pointer' : '';
   }
 });
 canvas.addEventListener('pointerup', (e) => {
   const moved = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : 99;
   down = null;
   canvas.classList.remove('dragging');
-  if (moved < 6 && hitsArrow(e)) onArrow();
+  if (moved < 6 && hitsPrint(e)) pickUpPrint();
+  else if (moved < 6 && hitsArrow(e)) onArrow();
 });
 addEventListener('keydown', (e) => {
   if (!rig.input) return;
@@ -181,8 +196,8 @@ function fly({ points, targets, duration, fov, onT }) {
   });
 }
 
-const hint = document.getElementById('hint');
-const say = (t) => { hint.style.opacity = t ? 1 : 0; if (t) hint.textContent = t; };
+const guide = createGuide(document.getElementById('hud'));
+const say = guide.say;
 
 function showArrow(spot) {
   arrow.group.position.copy(ARROW_SPOTS[spot].pos);
@@ -206,7 +221,7 @@ async function onArrow() {
     rig.limitYaw = 1.4;
     rig.input = true;
     showArrow('front');
-    say('Tap the arrow to step inside');
+    say('Here we are! Tap the arrow again to step inside.');
   } else if (rig.stage === 'front') {
     const ox = booth.openingX;
     await fly({
@@ -246,7 +261,7 @@ document.body.appendChild(cssRenderer.domElement);
 let screenObj = null, screenOn = false;
 const shots = [];
 function mountScreen() {
-  const app = createScreenApp({ shots, onPrint: (job) => { window.__lastPrint = job; } });
+  const app = createScreenApp({ shots, onPrint: (job) => { setTimeout(() => stepOutAndPrint(job), 1800); } });
   app.element.style.opacity = '0';
   app.element.style.transition = 'opacity .8s ease';
   screenObj = new CSS3DObject(app.element);
@@ -342,9 +357,110 @@ startBtn.addEventListener('click', async () => {
   setTimeout(() => { pre.remove(); }, 1400);
   rig.input = true;
   showArrow('street');
-  say('Drag to look around · tap the glass arrow over the booth');
-  setTimeout(() => { if (rig.stage === 'street') say('The tree is behind you — drag to turn around'); }, 6000);
+  say('Hi there! Drag to look around, then tap the glass arrow over the photo booth.');
+  setTimeout(() => { if (rig.stage === 'street') say('Psst… the big Christmas tree is right behind you. Drag to turn around!'); }, 6000);
 });
+
+// ---------- print: step out, turn round, the print feeds out of the slot ----------
+const PAPER_PX = 600;                                    // CSS width of the printed sheet
+let print = null;
+function makePrint(job) {
+  const strip = job.format === 'strips';
+  const wM = strip ? 0.085 : 0.2;                        // physical width (m)
+  const clip = document.createElement('div');            // its top edge is the slot: paper above it is "inside"
+  clip.style.cssText = `width:${PAPER_PX}px;height:900px;overflow:hidden;pointer-events:none`;
+  const paper = document.createElement('div');
+  paper.style.cssText = `position:relative;width:${PAPER_PX}px;height:900px;background:#f4efe6;transform:translateY(-100%);filter:brightness(.82) saturate(.95);box-shadow:0 0 0 1px rgba(0,0,0,.08)`;
+  const shade = document.createElement('div');            // slot shadow on the freshly fed edge
+  shade.style.cssText = 'position:absolute;left:0;right:0;top:0;height:90px;background:linear-gradient(rgba(0,0,0,.45),transparent);z-index:2;pointer-events:none';
+  paper.appendChild(shade); clip.appendChild(paper);
+  const obj = new CSS3DObject(clip);
+  const s = wM / PAPER_PX;
+  obj.scale.setScalar(s);
+  const pivot = new THREE.Group();                       // hinge at the slot
+  pivot.position.copy(booth.slot);
+  pivot.add(obj);
+  booth.group.add(pivot);
+  // invisible 3D surface over the sheet: taps are detected by raycasting (DOM hit-testing on 3D-transformed HTML is unreliable)
+  const hit = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  hit.position.z = 0.004;
+  pivot.add(hit);
+  const setH = (hPx) => { clip.style.height = paper.style.height = hPx + 'px'; obj.position.y = -hPx * s / 2; hit.scale.set(wM, hPx * s, 1); hit.position.y = obj.position.y; };
+  setH(strip ? 1800 : 850);
+  let sized = false;
+  const m = mountTemplate(paper, job.template, job.photos, { width: 760, height: 1120, onSize: (w, h) => {
+    if (sized) return; sized = true; setH(Math.round(PAPER_PX * h / w)); requestAnimationFrame(() => m.refit());
+  } });
+  m.iframe.style.zIndex = 1;
+  return { pivot, obj, paper, clip, hit, job, s, heightM: () => clip.offsetHeight * s, t: 0, started: false, ready: false };
+}
+// feed profile: short motor pushes with pauses, then the sheet drops free and swings
+const PUSHES = 8, PUSH = 0.16, HOLD = 0.32, CYCLE = PUSH + HOLD;
+function feedAt(t) {
+  const i = Math.min(PUSHES, Math.floor(t / CYCLE)), f = t - i * CYCLE;
+  if (i >= PUSHES) return { p: 1, moving: false };
+  const k = f < PUSH ? 1 - Math.pow(1 - f / PUSH, 3) : 1;  // fast ease-out shove, then stop dead
+  return { p: (i + k) / PUSHES, moving: f < PUSH };
+}
+function updatePrint(dt) {
+  if (!print?.started) return;
+  print.t += dt;
+  const t = print.t, { p, moving } = feedAt(t), done = t - PUSHES * CYCLE;
+  const jitter = moving ? (Math.random() - 0.5) * 0.004 : 0;  // motor shudder
+  // after the last push the sheet lets go, drops into the catch tray and leans back against the booth
+  const LEAN = 0.2, hM = print.heightM();
+  const fallTo = booth.slot.y - (booth.tray.y + hM * Math.cos(LEAN));   // how far the hinge drops for the bottom to land
+  let drop = 0, lean = 0.1 * p, bounce = 0;
+  if (done > 0.15) {
+    const ft = done - 0.15;
+    drop = Math.min(fallTo, 0.5 * 9.8 * ft * ft);                       // gravity
+    const tLand = Math.sqrt(2 * fallTo / 9.8);
+    lean = 0.1 + (LEAN - 0.1) * Math.min(1, ft / (tLand + 0.15));
+    if (ft > tLand) { const a = ft - tLand; bounce = 0.008 * Math.exp(-a * 9) * Math.abs(Math.sin(a * 22)); lean += 0.03 * Math.exp(-a * 6) * Math.sin(a * 14); }
+    if (ft > tLand && !print.landed) { print.landed = true; print.clip.style.clipPath = `inset(0 0 ${Math.round(booth.tray.lip * 0.3 / print.s)}px 0)`; } // bottom hidden behind the tray lip
+  }
+  print.paper.style.transform = `translateY(${-(1 - p) * 100}%)`;
+  print.obj.position.x = jitter;
+  print.pivot.position.y = booth.slot.y - drop + bounce;
+  print.pivot.rotation.x = lean;
+  if (done > 1.2 && !print.ready) {
+    print.ready = true;
+    say('All done! Tap your print to pick it up.');
+  }
+}
+async function stepOutAndPrint(job) {
+  if (print) { print.pivot.removeFromParent(); print = null; }
+  print = makePrint(job);
+  rig.input = false;
+  say('');
+  // turn away from the screen and walk out through the curtain, facing the street
+  const ox = booth.openingX, sx = booth.slot.x;
+  await fly({
+    points: [L(ox - 0.05, 1.45, 0.3), L(ox, 1.6, 1.15), L(ox + 0.1, 1.66, 2.1)],
+    targets: [L(ox - 0.4, 1.4, 1.2), L(ox, 1.55, 4), L(ox + 0.2, 1.7, 9)],
+    duration: 3.0, fov: 55,
+    onT: (t) => {
+      renderer.shadowMap.needsUpdate = true;
+      booth.curtain.set(THREE.MathUtils.smoothstep(t, 0.05, 0.4) * (1 - THREE.MathUtils.smoothstep(t, 0.75, 1)));
+      booth.inLight.intensity = 1.3 - 0.7 * t;
+      snow.points.visible = t > 0.3;
+      if (t > 0.45 && screenOn) { screenOn = false; screenObj.visible = false; }
+    },
+  });
+  rig.stage = 'outside';
+  await new Promise((r) => setTimeout(r, 700));
+  say('Turn around — your print is coming out!');
+  // turn back round to the booth and settle in front of the outlet
+  await fly({
+    points: [L(sx + 0.45, 1.5, 2.3), L(sx + 0.08, 1.12, 1.7)],
+    targets: [L(ox + 2.2, 1.4, 1.9), L(sx, 0.78, 0)],
+    duration: 2.6, fov: 50,
+  });
+  say('');
+  print.started = true;
+  rig.limitYaw = 0.5; rig.limitPitch = 0.3;
+  rig.input = true;
+}
 
 // ---------- loop ----------
 const clock = new THREE.Clock();
@@ -377,13 +493,14 @@ function frame() {
   arrow.group.quaternion.copy(camera.quaternion); // always faces you
   arrow.group.scale.multiplyScalar(THREE.MathUtils.clamp(camera.position.distanceTo(arrow.group.position) / 4, 1, 2.6));
 
+  updatePrint(dt);
   composer.render();
-  if (screenOn) cssRenderer.render(scene, camera);
+  if (screenOn || print) cssRenderer.render(scene, camera);
 }
 frame();
 
 // Debug shortcut: ?view=street | front | inside | tree
-const view = new URLSearchParams(location.search).get('view');
+const q0 = new URLSearchParams(location.search), view = q0.get('view');
 if (view) {
   document.getElementById('preloader').style.display = 'none';
   loader.stop();
@@ -393,5 +510,11 @@ if (view) {
   arrow.state.targetVisible = 1; arrow.state.visible = 1;
   if (view === 'tree') { rig.yaw = rig.tYaw = Math.PI * 0.97; rig.pitch = rig.tPitch = -0.08; }
   if (view === 'front') { rig.pos.copy(POSES.front.pos); rig.target.copy(POSES.front.target); rig.stage = 'front'; arrow.group.position.copy(ARROW_SPOTS.front.pos); }
+  if (view === 'print') {
+    rig.stage = 'inside'; rig.pos.copy(SEAT.pos); rig.target.copy(SEAT.target); rig.fov = insideFov(); setTimeout(showScreen, 300); snow.points.visible = false; arrow.state.targetVisible = 0; arrow.state.visible = 0; booth.inLight.intensity = 1.3;
+    const f = q0.get('f') || 'newspaper', t = TEMPLATES[f][+(q0.get('t') || 1)];
+    const ph = Array.from({ length: t.slots }, (_, i) => ['/assets/customers/sample-1.jpg', '/assets/customers/sample-3.jpg', '/assets/customers/sample-2.jpg'][i % 3]);
+    setTimeout(async () => stepOutAndPrint({ format: f, template: t, photos: q0.has('blob') ? await Promise.all(ph.map((u) => import('./screen/filters.js').then((m) => m.filterPhoto(u, 'bw')))) : ph }), 1500);
+  }
   if (view === 'inside') { rig.stage = 'inside'; rig.pos.copy(SEAT.pos); rig.target.copy(SEAT.target); rig.fov = insideFov(); setTimeout(showScreen, 300); snow.points.visible = false; arrow.state.targetVisible = 0; arrow.state.visible = 0; booth.inLight.intensity = 1.3; }
 }

@@ -92,8 +92,15 @@ export function createBooth() {
   // print slot
   box(0.27, 0.075, 0.02, black, scrX, 0.82, frontZ + 0.02, g);
   box(0.22, 0.012, 0.022, new THREE.MeshBasicMaterial({ color: 0x000000 }), scrX, 0.82, frontZ + 0.022, g);
+  // catch tray under the outlet: prints drop into it instead of falling to the ground
+  const trayY = 0.47, trayD = 0.14, trayW = 0.29, lipH = 0.045;
+  const trayMat = new THREE.MeshStandardMaterial({ color: 0x15151a, metalness: 0.6, roughness: 0.42 });
+  box(trayW, 0.008, trayD, trayMat, scrX, trayY, frontZ + trayD / 2, g);                           // floor
+  box(trayW, lipH, 0.008, trayMat, scrX, trayY + lipH / 2, frontZ + trayD, g);                      // front lip
+  for (const sx of [-1, 1]) box(0.008, lipH, trayD, trayMat, scrX + sx * (trayW / 2 - 0.004), trayY + lipH / 2, frontZ + trayD / 2, g); // sides
+  box(trayW + 0.02, 0.012, 0.03, trayMat, scrX, trayY - 0.01, frontZ + 0.012, g);                  // mounting bracket
   // small brass badge
-  box(0.11, 0.035, 0.006, new THREE.MeshStandardMaterial({ color: 0xc8a160, metalness: 1, roughness: 0.3 }), scrX, 0.68, frontZ + 0.018, g);
+  box(0.11, 0.035, 0.006, new THREE.MeshStandardMaterial({ color: 0xc8a160, metalness: 1, roughness: 0.3 }), scrX, 0.36, frontZ + 0.018, g);
 
   // ---- Interior ----
   const backZ = -D / 2 + T * 0.5;
@@ -216,6 +223,8 @@ export function createBooth() {
     group: g, curtain, inLight, selectScreen, screenAnchor,
     // local-space anchors used by the camera and the arrow
     openingX: (inL + partitionX) / 2,
+    slot: new THREE.Vector3(scrX, 0.82, frontZ + 0.034), // the slit in the middle of the black outlet
+    tray: { y: 0.47 + 0.004, lip: 0.045 },
   };
 }
 

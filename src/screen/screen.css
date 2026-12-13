@@ -83,10 +83,12 @@
 
 /* ---------- tray ---------- */
 .bz-tray { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
-.bz-tile { position: relative; width: 84px; aspect-ratio: 3/4; border-radius: 10px; background-color: #e8dfd2; background-position: center; background-size: cover; background-repeat: no-repeat;
+.bz-screen .bz-tile { position: relative; width: 84px; aspect-ratio: var(--tile-ar, 3/4); border-radius: 10px; background-color: #e8dfd2; background-position: center; background-size: cover; background-repeat: no-repeat;
   box-shadow: inset 0 0 0 2px rgba(42,29,20,.14); }
 .bz-tile span { position: absolute; left: 6px; top: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .bz-tile.has span { color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.bz-tile.just { animation: bzTilePop .55s cubic-bezier(.2,1.6,.4,1); }
+@keyframes bzTilePop { 0% { transform: scale(.6); filter: brightness(2.2); } 100% { transform: none; filter: none; } }
 .bz-tile.target { box-shadow: 0 0 0 3px var(--red); }
 .bz-ubody { flex: 1; display: flex; align-items: center; justify-content: center; padding: 10px 34px; }
 .bz-tray.big { gap: 18px; }

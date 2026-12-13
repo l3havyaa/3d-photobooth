@@ -12,6 +12,7 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
+    "html-to-image": "^1.11.13",
     "three": "^0.170.0"
   },
   "devDependencies": {

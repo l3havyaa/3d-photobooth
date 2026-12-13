@@ -33,15 +33,21 @@ const icon = {
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 
 /** Resize + orient a photo and hand back a blob URL (keeps the print iframes light) */
-async function toPhotoURL(source, { mirror = false } = {}) {
+// `aspect` (w/h) centre-crops to match what the viewfinder shows, so the photo is exactly what the guest saw.
+async function toPhotoURL(source, { mirror = false, aspect = 0 } = {}) {
   const bmp = source instanceof Blob ? await createImageBitmap(source, { imageOrientation: 'from-image' }) : source;
-  const sw = bmp.videoWidth || bmp.width, sh = bmp.videoHeight || bmp.height;
+  const vw = bmp.videoWidth || bmp.width, vh = bmp.videoHeight || bmp.height;
+  let sx = 0, sy = 0, sw = vw, sh = vh;
+  if (aspect) {
+    if (vw / vh > aspect) { sw = Math.round(vh * aspect); sx = Math.round((vw - sw) / 2); }
+    else { sh = Math.round(vw / aspect); sy = Math.round((vh - sh) / 2); }
+  }
   const s = Math.min(1, 1800 / Math.max(sw, sh));
   const c = document.createElement('canvas');
   c.width = Math.round(sw * s); c.height = Math.round(sh * s);
   const g = c.getContext('2d');
   if (mirror) { g.translate(c.width, 0); g.scale(-1, 1); }
-  g.drawImage(bmp, 0, 0, c.width, c.height);
+  g.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height);
   const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.92));
   return URL.createObjectURL(blob);
 }
@@ -273,8 +279,11 @@ export function createScreenApp({ shots = [], onPrint } = {}) {
       do {
         await countdown();
         flash.classList.remove('go'); void flash.offsetWidth; flash.classList.add('go');
-        state.photos[target] = await toPhotoURL(video, { mirror: true });
+        const cam = video.parentElement, aspect = cam.clientWidth / cam.clientHeight;
+        tr.el.style.setProperty('--tile-ar', aspect);
+        state.photos[target] = await toPhotoURL(video, { mirror: true, aspect });
         tr.render();
+        tr.el.children[target]?.classList.add('just');
         const n = nextIdx();
         if (retake || n < 0) break;
         target = n; markTarget();
@@ -352,7 +361,7 @@ export function createScreenApp({ shots = [], onPrint } = {}) {
     let photos = [];
     filtered(state.filter).then((p) => { photos = p; mountTemplate(el.querySelector('.bz-pbox'), t, p); });
     el.querySelector('[data-backf]').onclick = () => go(filterView);
-    el.querySelector('[data-print]').onclick = () => { go(printing); onPrint?.({ template: t, photos, filter: state.filter }); };
+    el.querySelector('[data-print]').onclick = () => { go(printing); onPrint?.({ template: t, photos, filter: state.filter, format: state.format }); };
     return el;
   }
 
