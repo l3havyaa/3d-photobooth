@@ -57,6 +57,35 @@ async function embeddedFontCSS(doc) {
   return (await Promise.all([...hrefs].map(googleFontCSS))).join('\n');
 }
 
+/**
+ * Draw a mounted print template (its iframe) to a canvas. Phones (iOS Safari especially) cap canvas
+ * memory, so the pixel ratio is limited by area and retried smaller if the browser still refuses.
+ */
+export async function rasterizeTemplate(iframe, maxArea = 12e6, maxRatio = 3) {
+  const doc = iframe.contentDocument;
+  await doc.fonts?.ready;
+  const els = [...doc.body.children].filter((e) => !/SCRIPT|INPUT|STYLE/.test(e.tagName));
+  const main = els.reduce((a, e) => { const r = e.getBoundingClientRect(), b = a.getBoundingClientRect(); return r.width * r.height > b.width * b.height ? e : a; });
+  const { width, height } = main.getBoundingClientRect();
+  const top = Math.min(maxRatio, Math.sqrt(maxArea / (width * height)));
+  const [restore, fontEmbedCSS] = await Promise.all([flattenSvgBackgrounds(main), embeddedFontCSS(doc)]);
+  try {
+    // paper-coloured fallback so a dropped background can never come out black
+    const backgroundColor = doc.defaultView.getComputedStyle(doc.body).backgroundColor;
+    let lastErr;
+    for (const ratio of [top, top * 0.66, top * 0.45]) {
+      try {
+        const opts = { pixelRatio: ratio, backgroundColor, fontEmbedCSS };
+        await toCanvas(main, opts); // first pass warms WebKit's image cache (else images come out blank)
+        const canvas = await toCanvas(main, opts);
+        if (canvas.width && canvas.height) return canvas;
+        lastErr = new Error('empty canvas');
+      } catch (err) { lastErr = err; }
+    }
+    throw lastErr;
+  } finally { restore(); }
+}
+
 const BLINKIT_PRINT = 'https://blinkit.com/print';
 
 export function openPrintView(job, fromRect, aspect) {
@@ -110,39 +139,12 @@ export function openPrintView(job, fromRect, aspect) {
 
   const note = ov.querySelector('.pv-note');
   const say = (t) => { note.hidden = false; note.textContent = t; };
-  // Render the print to a PNG blob. Phones (iOS Safari especially) cap canvas memory, so the
-  // pixel ratio is limited by area and retried smaller if the browser still refuses.
-  const MAX_AREA = 12e6;
+  // Render the print to a PNG blob (see rasterizeTemplate for the canvas limits)
   let pngJob = null;
   function makePng() {
-    pngJob ??= (async () => {
-      const doc = m.iframe.contentDocument;
-      await doc.fonts?.ready;
-      const els = [...doc.body.children].filter((e) => !/SCRIPT|INPUT|STYLE/.test(e.tagName));
-      const main = els.reduce((a, e) => { const r = e.getBoundingClientRect(), b = a.getBoundingClientRect(); return r.width * r.height > b.width * b.height ? e : a; });
-      const { width, height } = main.getBoundingClientRect();
-      const top = Math.min(3, Math.sqrt(MAX_AREA / (width * height)));
-      const [restore, fontEmbedCSS] = await Promise.all([flattenSvgBackgrounds(main), embeddedFontCSS(doc)]);
-      try { return await render(main, top, fontEmbedCSS); } finally { restore(); }
-    })();
+    pngJob ??= rasterizeTemplate(m.iframe).then((canvas) => new Promise((res, rej) => canvas.toBlob((b) => (b && b.size > 1000 ? res(b) : rej(new Error('empty canvas'))), 'image/png')));
     pngJob.catch(() => { pngJob = null; }); // allow a fresh attempt next time
     return pngJob;
-  }
-  async function render(main, top, fontEmbedCSS) {
-    let lastErr;
-    for (const ratio of [top, top * 0.66, top * 0.45]) {
-      try {
-        // paper-coloured fallback so a dropped background can never come out black
-        const backgroundColor = main.ownerDocument.defaultView.getComputedStyle(main.ownerDocument.body).backgroundColor;
-        const opts = { pixelRatio: ratio, backgroundColor, fontEmbedCSS };
-        await toCanvas(main, opts); // first pass warms WebKit's image cache (else images come out blank)
-        const canvas = await toCanvas(main, opts);
-        const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
-        if (blob && blob.size > 1000) return blob;
-        lastErr = new Error('empty canvas');
-      } catch (err) { lastErr = err; }
-    }
-    throw lastErr;
   }
   setTimeout(() => makePng().catch(() => {}), 1200); // start early so the button feels instant
 

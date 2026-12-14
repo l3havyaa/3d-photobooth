@@ -10,7 +10,7 @@ import { createBooth, BOOTH } from './scene/booth.js';
 import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
 import { createScreenApp, SCREEN_W } from './screen/app.js';
 import { TEMPLATES, mountTemplate } from './screen/templates.js';
-import { openPrintView } from './print-view.js';
+import { openPrintView, rasterizeTemplate } from './print-view.js';
 import { createGuide } from './guide.js';
 import { createSnow, createGlassArrow } from './scene/fx.js';
 import { startLoader } from './loader/loader.js';
@@ -26,6 +26,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
+renderer.localClippingEnabled = true; // the print sheet is clipped at the outlet slit
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false; // static scene: refresh only when the booth changes
 setAniso(Math.min(LITE ? 2 : 8, renderer.capabilities.getMaxAnisotropy()));
@@ -132,7 +133,7 @@ function hitsPrint(e) {
 function pickUpPrint() {
   say('');
   canvas.style.cursor = '';
-  openPrintView(print.job, print.clip.getBoundingClientRect(), print.clip.offsetHeight / print.clip.offsetWidth);
+  openPrintView(print.job, printRect(), print.heightM() / print.sheet.scale.x);
 }
 function hitsArrow(e) {
   if (!arrow.group.visible || arrow.state.targetVisible < 1) return false;
@@ -289,7 +290,7 @@ addEventListener('resize', () => {
 });
 
 /** Polaroids for the welcome screen, shot from our own snowy city */
-async function capturePolaroids() {
+async function capturePolaroids(count = 8) {
   const spots = [
     [L(0.1, 1.68, 2.75), L(0.05, 1.3, 0)],
     [new THREE.Vector3(1, 1.7, 40), new THREE.Vector3(0, 9, 92)],
@@ -303,7 +304,7 @@ async function capturePolaroids() {
   const c = document.createElement('canvas'); c.width = c.height = 360;
   const g = c.getContext('2d');
   arrow.group.visible = false;
-  for (const [pos, tgt] of spots) {
+  for (const [pos, tgt] of spots.slice(0, count)) {
     camera.position.copy(pos); camera.lookAt(tgt);
     snow.update(1, camera.position, innerHeight * PR);
     composer.render();
@@ -328,16 +329,30 @@ manager.onProgress = (_, done, total) => {
 };
 const loadedP = new Promise((res) => { manager.onLoad = res; });
 let rendering = false;
+// Boot breadcrumbs: if a phone kills the tab while warming up (out of memory), Safari reloads it.
+// The last stage reached survives in sessionStorage, so the next boot knows to skip the heavy extras.
+const BOOT_KEY = 'bhavz-boot';
+const lastBoot = sessionStorage.getItem(BOOT_KEY);
+const SAFE = !!lastBoot && lastBoot !== 'ok'; // previous attempt never finished
+if (SAFE) console.warn('Previous load crashed during', lastBoot, '- using safe mode');
+const stage = (s) => sessionStorage.setItem(BOOT_KEY, s);
 Promise.all([loadedP, furnitureReady]).then(async () => {
   loadEl.textContent = 'Warming up the lights…';
-  // compile every shader now, behind the loader, so nothing stutters later
   rig.stage = 'street';
   camera.position.copy(rig.pos); camera.lookAt(rig.target);
-  await renderer.compileAsync(scene, camera);
+  // desktop: compile every shader now, behind the loader, so nothing stutters later.
+  // phones: compile lazily instead; doing it all at once is a big memory spike.
+  if (!LITE) { stage('compile'); await renderer.compileAsync(scene, camera); }
+  stage('first-frame');
+  if (SAFE) renderer.shadowMap.enabled = false;
   renderer.shadowMap.needsUpdate = true;
   composer.render(); // first frame uploads textures to the GPU
-  await capturePolaroids();
-  warmScreen();
+  await new Promise((r) => setTimeout(r, 50));
+  stage('polaroids');
+  if (!SAFE) await capturePolaroids(LITE ? 3 : 8);
+  stage('screen');
+  if (!LITE) warmScreen(); // phones mount the booth screen when you walk in
+  stage('ok');
   barEl.style.width = '100%';
   loadEl.textContent = 'The city is ready';
   startBtn.classList.remove('hidden');
@@ -385,14 +400,49 @@ function makePrint(job) {
   const hit = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
   hit.position.z = 0.004;
   pivot.add(hit);
-  const setH = (hPx) => { clip.style.height = paper.style.height = hPx + 'px'; obj.position.y = -hPx * s / 2; hit.scale.set(wM, hPx * s, 1); hit.position.y = obj.position.y; };
+  // the real sheet: the HTML print is drawn to a texture on a lit 3D plane, so the slot can hide it
+  // while it feeds and the tray lip sits in front of it once it lands (HTML in 3D always draws on top)
+  const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, -0.5, 0);    // top edge at the hinge
+  const mat = new THREE.MeshStandardMaterial({ color: 0xe2ded8, roughness: 0.7, side: THREE.DoubleSide,
+    emissive: 0xffffff, emissiveIntensity: 0.08, clippingPlanes: [slotPlane()] });
+  const sheet = new THREE.Mesh(geo, mat);
+  sheet.position.z = 0.002; sheet.visible = false; sheet.castShadow = true;
+  pivot.add(sheet);
+  let hM = 0;
+  const setH = (hPx) => { clip.style.height = paper.style.height = hPx + 'px'; hM = hPx * s; obj.position.y = -hM / 2; hit.scale.set(wM, hM, 1); hit.position.y = obj.position.y; sheet.scale.set(wM, hM, 1); };
   setH(strip ? 1800 : 850);
   let sized = false;
   const m = mountTemplate(paper, job.template, job.photos, { width: 760, height: 1120, onSize: (w, h) => {
     if (sized) return; sized = true; setH(Math.round(PAPER_PX * h / w)); requestAnimationFrame(() => m.refit());
+    // bake the texture while the camera walks out (falls back to the HTML sheet if this fails)
+    setTimeout(() => rasterizeTemplate(m.iframe, 2.5e6, 2).then((cv) => {
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      mat.map = mat.emissiveMap = tex; mat.needsUpdate = true;
+      pr.texReady = true;
+    }).catch((err) => console.warn('print texture failed, using HTML sheet', err)), 900);
   } });
   m.iframe.style.zIndex = 1;
-  return { pivot, obj, paper, clip, hit, job, s, heightM: () => clip.offsetHeight * s, t: 0, started: false, ready: false };
+  const pr = { pivot, obj, paper, clip, hit, sheet, job, s, heightM: () => hM, t: 0, started: false, ready: false, texReady: false, useMesh: false };
+  return pr;
+}
+/** Clipping plane at the outlet slit: keeps only what is below it (the part of the sheet already fed out) */
+function slotPlane() {
+  const down = new THREE.Vector3(0, -1, 0).applyQuaternion(booth.group.getWorldQuaternion(new THREE.Quaternion()));
+  return new THREE.Plane().setFromNormalAndCoplanarPoint(down, L(booth.slot.x, booth.slot.y, booth.slot.z));
+}
+/** Where the sheet is on screen (for the pick-up animation) */
+function printRect() {
+  if (!print.useMesh) return print.clip.getBoundingClientRect();
+  print.sheet.updateWorldMatrix(true, false);
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  for (const [x, y] of [[-0.5, 0], [0.5, 0], [-0.5, -1], [0.5, -1]]) {
+    const v = new THREE.Vector3(x, y, 0).applyMatrix4(print.sheet.matrixWorld).project(camera);
+    const px = (v.x + 1) / 2 * innerWidth, py = (1 - v.y) / 2 * innerHeight;
+    l = Math.min(l, px); r = Math.max(r, px); t = Math.min(t, py); b = Math.max(b, py);
+  }
+  return { left: l, top: t, width: r - l, height: b - t };
 }
 // feed profile: short motor pushes with pauses, then the sheet drops free and swings
 const PUSHES = 8, PUSH = 0.16, HOLD = 0.32, CYCLE = PUSH + HOLD;
@@ -408,7 +458,7 @@ function updatePrint(dt) {
   const t = print.t, { p, moving } = feedAt(t), done = t - PUSHES * CYCLE;
   const jitter = moving ? (Math.random() - 0.5) * 0.004 : 0;  // motor shudder
   // after the last push the sheet lets go, drops into the catch tray and leans back against the booth
-  const LEAN = 0.2, hM = print.heightM();
+  const LEAN = 0.26, hM = print.heightM();
   const fallTo = booth.slot.y - (booth.tray.y + hM * Math.cos(LEAN));   // how far the hinge drops for the bottom to land
   let drop = 0, lean = 0.1 * p, bounce = 0;
   if (done > 0.15) {
@@ -417,12 +467,13 @@ function updatePrint(dt) {
     const tLand = Math.sqrt(2 * fallTo / 9.8);
     lean = 0.1 + (LEAN - 0.1) * Math.min(1, ft / (tLand + 0.15));
     if (ft > tLand) { const a = ft - tLand; bounce = 0.008 * Math.exp(-a * 9) * Math.abs(Math.sin(a * 22)); lean += 0.03 * Math.exp(-a * 6) * Math.sin(a * 14); }
-    if (ft > tLand && !print.landed) { print.landed = true; print.clip.style.clipPath = `inset(0 0 ${Math.round(booth.tray.lip * 0.3 / print.s)}px 0)`; } // bottom hidden behind the tray lip
+    if (ft > tLand && !print.landed && !print.useMesh) { print.landed = true; print.clip.style.clipPath = `inset(0 0 ${Math.round(booth.tray.lip * 0.3 / print.s)}px 0)`; } // bottom hidden behind the tray lip
   }
-  print.paper.style.transform = `translateY(${-(1 - p) * 100}%)`;
-  print.obj.position.x = jitter;
+  if (print.useMesh) { print.sheet.position.set(jitter, (1 - p) * hM, 0.002); }   // rises out from behind the slit
+  else { print.paper.style.transform = `translateY(${-(1 - p) * 100}%)`; print.obj.position.x = jitter; }
   print.pivot.position.y = booth.slot.y - drop + bounce;
-  print.pivot.rotation.x = lean;
+  print.pivot.rotation.x = print.useMesh ? -lean : lean;   // 3D sheet: negative tilt swings the bottom out, into the tray
+  if (print.useMesh && done < 2.5) renderer.shadowMap.needsUpdate = true; // the sheet casts a shadow while it moves
   if (done > 1.2 && !print.ready) {
     print.ready = true;
     say('All done! Tap your print to pick it up.');
@@ -457,6 +508,8 @@ async function stepOutAndPrint(job) {
     duration: 2.6, fov: 50,
   });
   say('');
+  // use the lit 3D sheet if its texture is ready, else the HTML sheet
+  if (print.texReady) { print.useMesh = true; print.obj.visible = false; print.sheet.visible = true; }
   print.started = true;
   rig.limitYaw = 0.5; rig.limitPitch = 0.3;
   rig.input = true;
