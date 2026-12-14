@@ -256,6 +256,47 @@ function insideFov() {
   const vNeeded = 2 * Math.atan(Math.max(half, halfW / camera.aspect));
   return Math.max(46, THREE.MathUtils.radToDeg(vNeeded));
 }
+// HTML-in-3D (the booth screen and the printed sheet) is drawn by CSS3DRenderer. The scene is in
+// metres, so the HTML would be scaled by ~1/1000 — fine in Chrome, but WebKit (iOS Safari) loses
+// precision at that scale and draws it in the wrong place. So the HTML lives in a parallel scene
+// scaled up by CSS_K, mirrored every frame from a stand-in ("ghost") that sits in the real scene.
+const CSS_K = 1000;
+const cssScene = new THREE.Scene();
+const cssCam = new THREE.PerspectiveCamera();
+const cssLinks = new Set();
+const SK = new THREE.Matrix4().makeScale(CSS_K, CSS_K, CSS_K);
+const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
+/** Like new CSS3DObject(el), but returns the ghost to place/scale/hide in the real scene */
+function cssObject(el) {
+  const obj = new CSS3DObject(el);
+  obj.matrixAutoUpdate = false;
+  cssScene.add(obj);
+  const ghost = new THREE.Object3D();
+  ghost.element = el;
+  cssLinks.add({ ghost, obj });
+  return ghost;
+}
+function renderCss() {
+  for (const l of cssLinks) {
+    let o = l.ghost, vis = true, root = null;
+    while (o) { vis = vis && o.visible; root = o; o = o.parent; }
+    if (root !== scene) {
+      if (l.ghost.userData.mounted) { cssScene.remove(l.obj); cssLinks.delete(l); } // taken out for good
+      l.obj.visible = false; continue;
+    }
+    l.ghost.userData.mounted = true;
+    l.obj.visible = vis;
+    l.ghost.updateWorldMatrix(true, false);
+    l.obj.matrix.multiplyMatrices(SK, l.ghost.matrixWorld);
+  }
+  camera.updateMatrixWorld();
+  camera.matrixWorld.decompose(_p, _q, _s);
+  cssCam.position.copy(_p).multiplyScalar(CSS_K);
+  cssCam.quaternion.copy(_q);
+  cssCam.projectionMatrix.copy(camera.projectionMatrix);
+  cssCam.updateMatrixWorld();
+  cssRenderer.render(cssScene, cssCam);
+}
 const cssRenderer = new CSS3DRenderer();
 cssRenderer.setSize(innerWidth, innerHeight);
 Object.assign(cssRenderer.domElement.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '5' });
@@ -266,7 +307,7 @@ function mountScreen() {
   const app = createScreenApp({ shots, onPrint: (job) => { setTimeout(() => stepOutAndPrint(job), 1800); } });
   app.element.style.opacity = '0';
   app.element.style.transition = 'opacity .8s ease';
-  screenObj = new CSS3DObject(app.element);
+  screenObj = cssObject(app.element);
   screenObj.scale.setScalar(BOOTH.screen.w / SCREEN_W);
   screenObj.visible = false;
   booth.screenAnchor.add(screenObj);
@@ -275,7 +316,7 @@ function mountScreen() {
 function warmScreen() {
   if (!screenObj) mountScreen();
   screenObj.visible = true;
-  cssRenderer.render(scene, camera);
+  renderCss();
 }
 /** Turn the screen on: instant, so it's already lit as you step through the curtain */
 function showScreen() {
@@ -390,7 +431,7 @@ function makePrint(job) {
   const shade = document.createElement('div');            // slot shadow on the freshly fed edge
   shade.style.cssText = 'position:absolute;left:0;right:0;top:0;height:90px;background:linear-gradient(rgba(0,0,0,.45),transparent);z-index:2;pointer-events:none';
   paper.appendChild(shade); clip.appendChild(paper);
-  const obj = new CSS3DObject(clip);
+  const obj = cssObject(clip);
   const s = wM / PAPER_PX;
   obj.scale.setScalar(s);
   const pivot = new THREE.Group();                       // hinge at the slot
@@ -549,7 +590,7 @@ function frame() {
 
   updatePrint(dt);
   composer.render();
-  if (screenOn || print) cssRenderer.render(scene, camera);
+  if (screenOn || print) renderCss();
 }
 frame();
 
