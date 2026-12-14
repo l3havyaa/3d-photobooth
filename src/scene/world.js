@@ -95,7 +95,7 @@ export function createWorld(scene) {
     { m: new THREE.MeshStandardMaterial({ ...facade('Facade013', false), emissiveIntensity: 2.0 }), tile: 34 },
   ];
   const windowMats = Array.from({ length: 5 }, (_, i) => new THREE.MeshBasicMaterial({ map: shopWindowTexture(i), color: new THREE.Color(0.85, 0.8, 0.74), toneMapped: false }));
-  const signMats = Array.from({ length: SHOP_COUNT }, (_, i) => new THREE.MeshStandardMaterial({ map: shopSignTexture(i), emissiveMap: shopSignTexture(i), emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.5 }));
+  const signMats = Array.from({ length: SHOP_COUNT }, (_, i) => shopSignTexture(i)).map((sign) => new THREE.MeshStandardMaterial({ map: sign, emissiveMap: sign, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.5 }));
   const awningCols = [0x6e1018, 0x173a26, 0x1a2240, 0x222222, 0x5a3a14];
   const brickBuildings = [];
   let bb = 0, shopIdx = 0;

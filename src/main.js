@@ -32,6 +32,7 @@ renderer.shadowMap.autoUpdate = false; // static scene: refresh only when the bo
 setAniso(Math.min(LITE ? 2 : 8, renderer.capabilities.getMaxAnisotropy()));
 
 const scene = new THREE.Scene();
+if (import.meta.env.DEV) window.__three = { renderer, scene };
 const HAZE = new THREE.Color(0x23252f);
 scene.background = HAZE;
 scene.fog = new THREE.FogExp2(HAZE, 0.02);

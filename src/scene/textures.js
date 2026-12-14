@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { liteImage, LITE } from './assets.js';
 
 let seed = 1337;
 export const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -10,9 +11,9 @@ function canvas(w, h) {
   return [c, c.getContext('2d')];
 }
 function toTex(c, srgb = true) {
-  const t = new THREE.CanvasTexture(c);
+  const t = new THREE.CanvasTexture(liteImage(c));
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = LITE ? 2 : 8;
   return t;
 }
 

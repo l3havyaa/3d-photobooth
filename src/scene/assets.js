@@ -11,14 +11,19 @@ const rgbeLoader = new RGBELoader(manager);
  *  halved (¼ the memory) and the heavier effects are toned down. */
 export const LITE = /[?&]lite\b/.test(location.search) || (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900);
 const LITE_MAX = 512;
-function shrink(t) {
-  const img = t.image;
-  if (!LITE || !img || Math.max(img.width, img.height) <= LITE_MAX) return;
-  const s = LITE_MAX / Math.max(img.width, img.height);
+/** Downscale an image/canvas/bitmap so its long side is at most LITE_MAX (phones only). */
+export function liteImage(img) {
+  const w = img?.width, h = img?.height;
+  if (!LITE || !w || Math.max(w, h) <= LITE_MAX) return img;
+  const s = LITE_MAX / Math.max(w, h);
   const c = document.createElement('canvas');
-  c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.width = Math.round(w * s); c.height = Math.round(h * s);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  t.image = c; t.needsUpdate = true;
+  return c;
+}
+function shrink(t) {
+  const img = liteImage(t.image);
+  if (img !== t.image) { t.image = img; t.needsUpdate = true; }
 }
 
 let maxAniso = 8;
@@ -74,7 +79,12 @@ const models = new Map();
 export function model(id) {
   if (!models.has(id)) {
     models.set(id, new Promise((res, rej) => {
-      gltfLoader.load(`/assets/models/${id}/${id}_1k.gltf`, (g) => res(g.scene), undefined, rej);
+      gltfLoader.load(`/assets/models/${id}/${id}_1k.gltf`, (g) => {
+        if (LITE) g.scene.traverse((o) => [].concat(o.material || []).forEach((m) => {
+          for (const k in m) if (m[k]?.isTexture) shrink(m[k]);
+        }));
+        res(g.scene);
+      }, undefined, rej);
     }));
   }
   return models.get(id).then((s) => s.clone(true));
