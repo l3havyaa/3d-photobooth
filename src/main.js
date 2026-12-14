@@ -4,7 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { manager, setAniso, hdri } from './scene/assets.js';
+import { manager, setAniso, hdri, LITE } from './scene/assets.js';
 import { createWorld, BOOTH_POS, BOOTH_ROT } from './scene/world.js';
 import { createBooth, BOOTH } from './scene/booth.js';
 import { CSS3DRenderer, CSS3DObject } from 'three/examples/jsm/renderers/CSS3DRenderer.js';
@@ -20,7 +20,7 @@ const loader = startLoader(document.getElementById('ascii-root'));
 // ---------- renderer ----------
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-const PR = Math.min(devicePixelRatio, 1.25);
+const PR = Math.min(devicePixelRatio, LITE ? 1 : 1.25);
 renderer.setPixelRatio(PR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -28,7 +28,7 @@ renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.shadowMap.autoUpdate = false; // static scene: refresh only when the booth changes
-setAniso(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+setAniso(Math.min(LITE ? 2 : 8, renderer.capabilities.getMaxAnisotropy()));
 
 const scene = new THREE.Scene();
 const HAZE = new THREE.Color(0x23252f);
@@ -64,7 +64,7 @@ const key = new THREE.SpotLight(0xffd2a0, 55, 14, Math.PI / 6, 0.7, 1.5);
 key.position.copy(L(-1.6, 5.2, 3.2));
 key.target.position.copy(L(0, 1.0, 0.2));
 key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048);
+key.shadow.mapSize.setScalar(LITE ? 1024 : 2048);
 key.shadow.bias = -0.0005;
 key.shadow.normalBias = 0.02;
 scene.add(key, key.target);
@@ -86,7 +86,7 @@ arrow.group.position.copy(ARROW_SPOTS.street.pos);
 arrow.state.targetVisible = 0;
 
 // ---------- post ----------
-const target = new THREE.WebGLRenderTarget(innerWidth * PR, innerHeight * PR, { type: THREE.HalfFloatType, samples: 4 });
+const target = new THREE.WebGLRenderTarget(innerWidth * PR, innerHeight * PR, { type: THREE.HalfFloatType, samples: LITE ? 0 : 4 });
 const composer = new EffectComposer(renderer, target);
 composer.setPixelRatio(PR);
 composer.addPass(new RenderPass(scene, camera));

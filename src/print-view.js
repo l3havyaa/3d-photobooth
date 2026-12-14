@@ -3,6 +3,60 @@
 import { toCanvas } from 'html-to-image';
 import { mountTemplate } from './screen/templates.js';
 
+// Safari can't paint SVG images nested inside the SVG snapshot html-to-image makes, so it silently
+// drops any background that uses one (e.g. the paper-noise texture) and the print comes out black.
+// Swap those for PNG copies while exporting; returns a function that puts the originals back.
+const pngCache = new Map();
+function svgToPng(url) {
+  if (!pngCache.has(url)) pngCache.set(url, new Promise((res) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth || 300; c.height = img.naturalHeight || 300;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      try { res(c.toDataURL('image/png')); } catch { res('none'); }
+    };
+    img.onerror = () => res('none');
+    img.src = url;
+  }));
+  return pngCache.get(url);
+}
+async function flattenSvgBackgrounds(root) {
+  const win = root.ownerDocument.defaultView, undo = [];
+  for (const el of [root, ...root.querySelectorAll('*')]) {
+    const bg = win.getComputedStyle(el).backgroundImage;
+    if (!bg.includes('data:image/svg')) continue;
+    const urls = [...bg.matchAll(/url\("(data:image\/svg[^"]*)"\)/g)].map((m) => m[1]);
+    let out = bg;
+    for (const u of urls) { const png = await svgToPng(u); out = out.replace(`url("${u}")`, png === 'none' ? 'none' : `url("${png}")`); }
+    undo.push([el, el.style.backgroundImage]);
+    el.style.backgroundImage = out;
+  }
+  return () => undo.forEach(([el, v]) => { el.style.backgroundImage = v; });
+}
+
+// html-to-image can't read Google Fonts' cross-origin stylesheets, so the export falls back to
+// default fonts (and headlines overflow). Fetch them ourselves and inline the latin font files.
+const fontCache = new Map();
+const toDataURL = (blob) => new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+function googleFontCSS(href) {
+  if (!fontCache.has(href)) fontCache.set(href, (async () => {
+    const css = await (await fetch(href)).text();
+    const blocks = css.split(/(?=\/\* [\w-]+ \*\/)/).filter((b) => b.startsWith('/* latin */'));
+    return (await Promise.all(blocks.map(async (b) => {
+      const m = b.match(/url\((https:[^)]+)\)/);
+      if (!m) return b;
+      const data = await toDataURL(await (await fetch(m[1])).blob());
+      return b.replace(m[1], data);
+    }))).join('\n');
+  })().catch(() => ''));
+  return fontCache.get(href);
+}
+async function embeddedFontCSS(doc) {
+  const hrefs = new Set([...doc.documentElement.outerHTML.matchAll(/https:\/\/fonts\.googleapis\.com\/css2?\?[^"')\s]+/g)].map((m) => m[0].replace(/&amp;/g, '&')));
+  return (await Promise.all([...hrefs].map(googleFontCSS))).join('\n');
+}
+
 const BLINKIT_PRINT = 'https://blinkit.com/print';
 
 export function openPrintView(job, fromRect, aspect) {
@@ -68,21 +122,27 @@ export function openPrintView(job, fromRect, aspect) {
       const main = els.reduce((a, e) => { const r = e.getBoundingClientRect(), b = a.getBoundingClientRect(); return r.width * r.height > b.width * b.height ? e : a; });
       const { width, height } = main.getBoundingClientRect();
       const top = Math.min(3, Math.sqrt(MAX_AREA / (width * height)));
-      let lastErr;
-      for (const ratio of [top, top * 0.66, top * 0.45]) {
-        try {
-          const opts = { pixelRatio: ratio, skipFonts: false };
-          await toCanvas(main, opts); // first pass warms WebKit's image cache (else images come out blank)
-          const canvas = await toCanvas(main, opts);
-          const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
-          if (blob && blob.size > 1000) return blob;
-          lastErr = new Error('empty canvas');
-        } catch (err) { lastErr = err; }
-      }
-      throw lastErr;
+      const [restore, fontEmbedCSS] = await Promise.all([flattenSvgBackgrounds(main), embeddedFontCSS(doc)]);
+      try { return await render(main, top, fontEmbedCSS); } finally { restore(); }
     })();
     pngJob.catch(() => { pngJob = null; }); // allow a fresh attempt next time
     return pngJob;
+  }
+  async function render(main, top, fontEmbedCSS) {
+    let lastErr;
+    for (const ratio of [top, top * 0.66, top * 0.45]) {
+      try {
+        // paper-coloured fallback so a dropped background can never come out black
+        const backgroundColor = main.ownerDocument.defaultView.getComputedStyle(main.ownerDocument.body).backgroundColor;
+        const opts = { pixelRatio: ratio, backgroundColor, fontEmbedCSS };
+        await toCanvas(main, opts); // first pass warms WebKit's image cache (else images come out blank)
+        const canvas = await toCanvas(main, opts);
+        const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
+        if (blob && blob.size > 1000) return blob;
+        lastErr = new Error('empty canvas');
+      } catch (err) { lastErr = err; }
+    }
+    throw lastErr;
   }
   setTimeout(() => makePng().catch(() => {}), 1200); // start early so the button feels instant
 
