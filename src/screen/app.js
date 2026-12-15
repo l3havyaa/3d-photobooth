@@ -235,6 +235,7 @@ export function createScreenApp({ shots = [], onPrint } = {}) {
       ${header('Strike a pose', true, 'Step 3 of 5')}
       <div class="bz-cam">
         <video playsinline muted autoplay></video>
+        <canvas class="bz-cam-cv"></canvas>
         <div class="bz-count"></div>
         <div class="bz-flash"></div>
         <div class="bz-cam-msg">Allow camera access to start…</div>
@@ -258,11 +259,29 @@ export function createScreenApp({ shots = [], onPrint } = {}) {
     markTarget();
 
     navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
-      .then((s) => { state.stream = s; video.srcObject = s; msg.remove(); })
+      .then((s) => { state.stream = s; video.srcObject = s; video.play().catch(() => {}); msg.remove(); mirrorToCanvas(); })
       .catch(() => {
         msg.innerHTML = `Camera unavailable or permission denied.<br><button class="bz-btn ghost small" data-up>${icon.upload}<span>Upload photos instead</span></button>`;
         msg.querySelector('[data-up]').onclick = () => go(uploadView);
       });
+
+    // iOS Safari paints a <video> inside a CSS-3D transform as black, so the live preview is
+    // copied onto a canvas every frame (canvases render fine there). The video stays as the source.
+    const cv = el.querySelector('.bz-cam-cv'), cg = cv.getContext('2d');
+    function mirrorToCanvas() {
+      const cam = cv.parentElement;
+      const draw = () => {
+        if (!el.isConnected || !state.stream) return;
+        requestAnimationFrame(draw);
+        const vw = video.videoWidth, vh = video.videoHeight;
+        if (!vw) return;
+        const W = Math.round(cam.clientWidth * 1.5), H = Math.round(cam.clientHeight * 1.5);
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        const s = Math.max(W / vw, H / vh), dw = vw * s, dh = vh * s;
+        cg.drawImage(video, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      };
+      requestAnimationFrame(draw);
+    }
 
     async function countdown() {
       for (const n of [3, 2, 1]) {

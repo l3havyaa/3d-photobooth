@@ -99,7 +99,8 @@
 
 /* ---------- camera ---------- */
 .bz-cam { position: relative; flex: 1; margin: 0 30px; border-radius: 18px; overflow: hidden; background: #111; }
-.bz-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.bz-cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: .01; }
+.bz-cam-cv { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); }
 .bz-cam-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px;
   color: rgba(255,255,255,.8); font-size: 18px; line-height: 1.5; }
 .bz-guide { position: absolute; inset: 7%; border: 1px dashed rgba(255,255,255,.25); border-radius: 12px; pointer-events: none; }

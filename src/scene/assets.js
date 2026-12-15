@@ -33,7 +33,9 @@ const cache = new Map();
 function base(url, srgb) {
   const key = url + srgb;
   if (!cache.has(key)) {
-    const t = texLoader.load(url, shrink);
+    // phones fetch the pre-shrunk copies in a lite/ subfolder (≈10× smaller downloads)
+    const src = LITE ? url.replace(/^(\/assets\/(?:facade|tex)\/[^/]+\/)/, '$1lite/') : url;
+    const t = texLoader.load(src, shrink);
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = maxAniso;

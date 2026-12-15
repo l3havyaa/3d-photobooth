@@ -14,7 +14,10 @@ const raf = (f) => {
 };
 const caf = (id) => { self.cancelAnimationFrame?.(id); clearTimeout(id); };
 
-export function runTree(cv, { width, height, dpr: dpr0 = 1, reduce = false, onFrame }) {
+// still: phones draw the grown tree once and only animate the snow (the tree is the heavy part)
+export function runTree(cv, { width, height, dpr: dpr0 = 1, reduce = false, still = false, onFrame }) {
+  if (still) reduce = true;
+  let layer = null, dirty = true;
   const rnd = ((s) => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; })(2026);
   const TAU = Math.PI * 2, H = 2.75, Y0 = 0.35;
   const P = []; let G = 0;
@@ -80,6 +83,7 @@ export function runTree(cv, { width, height, dpr: dpr0 = 1, reduce = false, onFr
   const ramp = ' .,:;+*ox%#@';
   let W, Hh, cw, ch, cols, rows, dpr, db, cb, cr, cg, cbl, flakes = [], sky = [], t0 = performance.now(), last = 0, rafId = 0, running = true;
   function size(w = W, h = Hh, d = dpr) {
+    dirty = true;
     dpr = Math.min(d || 1, 2); W = w; Hh = h; cv.width = W * dpr; cv.height = Hh * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ch = W < 600 ? 9 : 11; ctx.font = ch + 'px ui-monospace,Menlo,Consolas,monospace'; cw = ctx.measureText('M').width;
     cols = Math.ceil(W / cw); rows = Math.ceil(Hh / ch); const n = cols * rows;
@@ -94,9 +98,12 @@ export function runTree(cv, { width, height, dpr: dpr0 = 1, reduce = false, onFr
     if (!running) return;
     rafId = raf(frame);
     if (now - last < 33) return; const dt = Math.min((now - last) / 1000, .1); onFrame?.(now - last); last = now;
-    const real = (now - t0) / 1000, t = reduce ? 20 : tl(real), ang = (reduce ? .6 : real * .5) + off, c = Math.cos(ang), s = Math.sin(ang), pit = .17, cp = Math.cos(pit), sp = Math.sin(pit);
+    const real = (now - t0) / 1000, t = still ? 40 : reduce ? 20 : tl(real), ang = (reduce ? .6 : real * .5) + off, c = Math.cos(ang), s = Math.sin(ang), pit = .17, cp = Math.cos(pit), sp = Math.sin(pit);
     const lights = Math.floor(170 * Math.min(1, Math.max(0, (t - 14) / 4)));
     const YM = ST.map((s0, i) => (i === 3 ? 99 : i === 5 ? .6 : H + 1) * Math.min(1, Math.max(0, (t - s0) / DU[i]))); const D = 8, sc = Math.min(Hh * .6 / 3.5, W * .95 / 3.4), cx = W / 2, cy = Hh * .5;
+    if (still && !dirty) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(layer, 0, 0); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
     db.fill(1e9); cb.fill(0);
     for (let i = 0; i < P.length; i++) {
       const p = P[i];
@@ -128,6 +135,11 @@ export function runTree(cv, { width, height, dpr: dpr0 = 1, reduce = false, onFr
       const hj = ((id * 2654435761) >>> 0) / 4294967296; const ch2 = ramp[Math.max(0, Math.min(ramp.length - 1, Math.round(b * (ramp.length - 1) + (hj - .5) * 1.6)))]; if (ch2 === ' ') continue;
       ctx.fillStyle = `rgb(${cr[id]},${cg[id]},${cbl[id]})`; ctx.fillText(ch2, q * cw, r * ch);
     }
+    if (still) {
+      layer ??= typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas');
+      layer.width = cv.width; layer.height = cv.height; layer.getContext('2d').drawImage(cv, 0, 0); dirty = false;
+    }
+    }
     for (const f of flakes) {
       f.y += f.v * dt * 4; f.x += Math.sin(t + f.p) * dt * 1.5; if (f.y > rows) { f.y = -1; f.x = rnd() * cols; }
       const xi = ((f.x % cols) + cols) % cols | 0, yi = f.y | 0;
@@ -156,7 +168,7 @@ export function runTree(cv, { width, height, dpr: dpr0 = 1, reduce = false, onFr
 
   return {
     resize: (w, h, d) => size(w, h, d),
-    drag: (dx) => { off += dx * .012; },
+    drag: (dx) => { off += dx * .012; dirty = true; },
     stop() { running = false; caf(rafId); },
     snapshot: () => (cv.convertToBlob ? cv.convertToBlob({ type: 'image/png' }) : new Promise((r) => cv.toBlob(r, 'image/png'))),
   };
